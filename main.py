@@ -1055,7 +1055,7 @@ async def format_response(card_full, status, response, taken, gateway_url, gatew
         gateway_info = f"\n🔗 𝐆𝐚𝐭𝐞 #{gateway_num}: <code>{gateway_url}</code>"
     return premium_emoji(f"""💳 #PayPal [{mode}]
 - - - - - - - - - - - - - - - - - - - - - -
-💳 𝗖𝗖 : <code>{card_full}</code>
+📋 𝗖𝗖 : <code>{card_full}</code>
 📌 𝗥𝗲𝘀𝗽𝗼𝗻𝘀𝗲 : <code>{response}</code>
 {status_emoji} 𝗦𝘁𝗮𝘁𝘂𝘀 : {status_text}
 ⏱ 𝗧𝗶𝗺𝗲 : <code>{taken}s</code>
@@ -1085,7 +1085,7 @@ async def format_stripe_response(card_full, result, taken, username, user_status
         status_text = "Declined"
     return premium_emoji(f"""💳 #Stripe [{mode}]
 - - - - - - - - - - - - - - - - - - - - - -
-💳 𝗖𝗖 : <code>{card_full}</code>
+📋 𝗖𝗖 : <code>{card_full}</code>
 📌 𝗥𝗲𝘀𝗽𝗼𝗻𝘀𝗲 : <code>{result}</code>
 {status_emoji} 𝗦𝘁𝗮𝘁𝘂𝘀 : {status_text}
 ⏱ 𝗧𝗶𝗺𝗲 : <code>{taken}s</code>
@@ -1102,21 +1102,35 @@ async def format_braintree_response(card_full, result_dict, taken, username, use
     info, bank, country = await get_bin_info(bin_number)
     status = result_dict.get('status', 'ERROR')
     message = result_dict.get('message', '')
-    if status in ('PASSED', 'OTP_REQUIRED'):
-        display_status = 'approved'
+
+    if message == 'authenticate_successful':
+        display_status = 'Passed'
+        status_emoji = '✅'
+    elif message == 'authenticate_attempt_successful':
+        display_status = 'Passed (Attempt)'
+        status_emoji = '✅'
+    elif message == 'challenge_required':
+        display_status = 'OTP'
+        status_emoji = '🔐'
+    elif message == 'authenticate_frictionless_failed':
+        display_status = 'Failed'
         status_emoji = '⚠️'
-    elif status == 'DECLINED':
-        display_status = 'declined'
+    elif message == 'authenticate_rejected':
+        display_status = 'Non VBV'
         status_emoji = '🚫'
-    elif status == 'NOT_ENROLLED':
-        display_status = 'not enrolled'
+    elif message == 'lookup_card_error':
+        display_status = 'Not Enrolled'
         status_emoji = '⚠️'
-    else:
-        display_status = 'error'
+    elif status == 'ERROR':
+        display_status = 'Error'
         status_emoji = '❌'
+    else:
+        display_status = message or 'Unknown'
+        status_emoji = '❓'
+
     return premium_emoji(f"""💳 #brantree_3ds [{mode}]
 - - - - - - - - - - - - - - - - - - - - - -
-💳 𝗖𝗖 : <code>{card_full}</code>
+📋 𝗖𝗖 : <code>{card_full}</code>
 📌 𝗥𝗲𝘀𝗽𝗼𝗻𝘀𝗲 : <code>{message}</code>
 {status_emoji} 𝗦𝘁𝗮𝘁𝘂𝘀 : {display_status}
 ⏱ 𝗧𝗶𝗺𝗲 : <code>{taken}s</code>
@@ -1397,44 +1411,69 @@ def start(message):
     }
     bot.send_message(message.chat.id, text, reply_markup=json.dumps(keyboard))
 
-@bot.callback_query_handler(func=lambda call: call.data in ["auth_panel", "tools_panel", "my_account", "back_start"])
-def callback_panels(call):
+@bot.callback_query_handler(func=lambda call: call.data == "auth_panel")
+def auth_panel_cb(call):
     if banned_guard(call.message): return
     bot.answer_callback_query(call.id)
+    text = premium_emoji("🔐 AUTH GATEWAYS:\n\n💳 Braintree 3DS\nSend card:\n<code>/vbv [card]</code>\n\nExample:\n<code>/vbv 4111111111111111|12|25|123</code>")
     back_btn = [{"text": "Back", "callback_data": "back_start", "style": "danger"}]
-    if call.data == "auth_panel":
-        text = premium_emoji("🔐 AUTH GATEWAYS:\n\n💳 Braintree 3DS\nSend card:\n<code>/vbv [card]</code>\n\nExample:\n<code>/vbv 4111111111111111|12|25|123</code>")
-        keyboard = {"inline_keyboard": [back_btn]}
-    elif call.data == "tools_panel":
-        text = premium_emoji("🔧 TOOLS:\n\n🧹 /clean — تنظيف الملفات\n📁 /split [number] — تقسيم الملف\n🔍 /bin [prefix] — بحث عن البطاقات بالبادئة")
-        keyboard = {"inline_keyboard": [back_btn]}
-    elif call.data == "my_account":
-        username = call.from_user.username or "No Username"
-        user_status = get_user_status(call.from_user.id)
-        text = premium_emoji(f"👤 MY ACCOUNT:\n🆔 ID: <code>{call.from_user.id}</code>\n👤 Username: @{username}\n💎 Status: {user_status}")
-        keyboard = {"inline_keyboard": [back_btn]}
-    elif call.data == "back_start":
-        username = call.from_user.username or "No Username"
-        text = premium_emoji(f"⚡ Welcome! @{username} ⚡\n- - - - - - - - - - - - - - - -\n🚀 Bot Status: Online")
-        keyboard = {
-            "inline_keyboard": [
-                [
-                    {"text": "Gateways Auth", "callback_data": "auth_panel", "style": "success", "icon_custom_emoji_id": PREMIUM_EMOJI_IDS["BOT"]},
-                    {"text": "Gateways Charge", "callback_data": "check_panel", "style": "primary", "icon_custom_emoji_id": PREMIUM_EMOJI_IDS["GATE"]}
-                ],
-                [
-                    {"text": "Plans", "callback_data": "vip_cmds", "style": "primary", "icon_custom_emoji_id": PREMIUM_EMOJI_IDS["VIP"]},
-                    {"text": "Tools", "callback_data": "tools_panel", "style": "primary", "icon_custom_emoji_id": PREMIUM_EMOJI_IDS["TOOLS"]}
-                ],
-                [
-                    {"text": "My Account", "callback_data": "my_account", "style": "danger", "icon_custom_emoji_id": PREMIUM_EMOJI_IDS["ADMIN"]}
-                ]
+    keyboard = {"inline_keyboard": [back_btn]}
+    bot.edit_message_text(text, call.message.chat.id, call.message.message_id, reply_markup=json.dumps(keyboard))
+
+@bot.callback_query_handler(func=lambda call: call.data == "tools_panel")
+def tools_panel_cb(call):
+    if banned_guard(call.message): return
+    bot.answer_callback_query(call.id)
+    text = premium_emoji("🔧 TOOLS:\n\n🧹 /clean — تنظيف الملفات\n📁 /split [number] — تقسيم الملف\n🔍 /bin [prefix] — بحث عن البطاقات بالبادئة")
+    back_btn = [{"text": "Back", "callback_data": "back_start", "style": "danger"}]
+    keyboard = {"inline_keyboard": [back_btn]}
+    bot.edit_message_text(text, call.message.chat.id, call.message.message_id, reply_markup=json.dumps(keyboard))
+
+@bot.callback_query_handler(func=lambda call: call.data == "my_account")
+def my_account_cb(call):
+    if banned_guard(call.message): return
+    bot.answer_callback_query(call.id)
+    username = call.from_user.username or "No Username"
+    user_status = get_user_status(call.from_user.id)
+    text = premium_emoji(f"👤 MY ACCOUNT:\n🆔 ID: <code>{call.from_user.id}</code>\n👤 Username: @{username}\n💎 Status: {user_status}")
+    back_btn = [{"text": "Back", "callback_data": "back_start", "style": "danger"}]
+    keyboard = {"inline_keyboard": [back_btn]}
+    bot.edit_message_text(text, call.message.chat.id, call.message.message_id, reply_markup=json.dumps(keyboard))
+
+@bot.callback_query_handler(func=lambda call: call.data == "back_start")
+def back_start_cb(call):
+    if banned_guard(call.message): return
+    bot.answer_callback_query(call.id)
+    username = call.from_user.username or "No Username"
+    text = premium_emoji(f"⚡ Welcome! @{username} ⚡\n- - - - - - - - - - - - - - - -\n🚀 Bot Status: Online")
+    keyboard = {
+        "inline_keyboard": [
+            [
+                {"text": "Gateways Auth", "callback_data": "auth_panel", "style": "success", "icon_custom_emoji_id": PREMIUM_EMOJI_IDS["BOT"]},
+                {"text": "Gateways Charge", "callback_data": "check_panel", "style": "primary", "icon_custom_emoji_id": PREMIUM_EMOJI_IDS["GATE"]}
+            ],
+            [
+                {"text": "Plans", "callback_data": "vip_cmds", "style": "primary", "icon_custom_emoji_id": PREMIUM_EMOJI_IDS["VIP"]},
+                {"text": "Tools", "callback_data": "tools_panel", "style": "primary", "icon_custom_emoji_id": PREMIUM_EMOJI_IDS["TOOLS"]}
+            ],
+            [
+                {"text": "My Account", "callback_data": "my_account", "style": "danger", "icon_custom_emoji_id": PREMIUM_EMOJI_IDS["ADMIN"]}
             ]
-        }
+        ]
+    }
+    bot.edit_message_text(text, call.message.chat.id, call.message.message_id, reply_markup=json.dumps(keyboard))
+
+@bot.callback_query_handler(func=lambda call: call.data == "vip_cmds")
+def vip_cmds_cb(call):
+    if banned_guard(call.message): return
+    bot.answer_callback_query(call.id)
+    text = premium_emoji("💎 PLANS:\n\n🚧 البوت قيد التطوير\nلم يتم فتح أسعار الاشتراك بعد\n\n🤖 FREE COMMANDS:\n• /start\n• /cmds\n• /pp [card]\n• /st [card]\n• /vbv [card]\n• /bin [prefix]\n• /clean\n• /split [num]\n• /stop\n• /code [key]")
+    back_btn = [{"text": "Back", "callback_data": "back_start", "style": "danger"}]
+    keyboard = {"inline_keyboard": [back_btn]}
     bot.edit_message_text(text, call.message.chat.id, call.message.message_id, reply_markup=json.dumps(keyboard))
 
 @bot.callback_query_handler(func=lambda call: call.data == "check_panel")
-def check_panel(call):
+def check_panel_cb(call):
     if banned_guard(call.message): return
     bot.answer_callback_query(call.id)
     text = premium_emoji("💳 Choose check type:")
@@ -1447,24 +1486,19 @@ def check_panel(call):
     }
     bot.edit_message_text(text, call.message.chat.id, call.message.message_id, reply_markup=json.dumps(keyboard))
 
-@bot.callback_query_handler(func=lambda call: call.data in ["check_paypal", "check_stripe"])
-def check_commands_info(call):
+@bot.callback_query_handler(func=lambda call: call.data == "check_paypal")
+def check_paypal_cb(call):
     if banned_guard(call.message): return
     bot.answer_callback_query(call.id)
-    gateway = call.data.split("_")[1]
-    if gateway == "paypal":
-        text = premium_emoji("💳 Send card:\n<code>/pp [card]</code>")
-    else:
-        text = premium_emoji("💳 Send card:\n<code>/st [card]</code>")
+    text = premium_emoji("💳 Send card:\n<code>/pp [card]</code>")
     bot.edit_message_text(text, call.message.chat.id, call.message.message_id)
 
-@bot.callback_query_handler(func=lambda call: call.data == "vip_cmds")
-def vip_cmds(call):
+@bot.callback_query_handler(func=lambda call: call.data == "check_stripe")
+def check_stripe_cb(call):
     if banned_guard(call.message): return
     bot.answer_callback_query(call.id)
-    text = premium_emoji("💎 PLANS:\n\n🚧 البوت قيد التطوير\nلم يتم فتح أسعار الاشتراك بعد\n\n🤖 FREE COMMANDS:\n• /start\n• /cmds\n• /pp [card]\n• /st [card]\n• /vbv [card]\n• /bin [prefix]\n• /clean\n• /split [num]\n• /stop\n• /code [key]")
-    keyboard = {"inline_keyboard": [[{"text": "Back", "callback_data": "back_start", "style": "danger"}]]}
-    bot.edit_message_text(text, call.message.chat.id, call.message.message_id, reply_markup=json.dumps(keyboard))
+    text = premium_emoji("💳 Send card:\n<code>/st [card]</code>")
+    bot.edit_message_text(text, call.message.chat.id, call.message.message_id)
 
 @bot.callback_query_handler(func=lambda call: call.data.startswith("stop_mass_"))
 def stop_mass_callback(call):
